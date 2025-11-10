@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployment-manager
+  namespace: production
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployment-role
+  namespace: production
+rules:
+  # ERROR #1 FIX: Changed apiGroups from [""] to ["apps"]
+  # PROBLEM: Deployments are NOT in the core API group (empty string "")
+  # EXPLANATION: The empty string "" refers to Kubernetes core API group which contains
+  # resources like Pods, Services, ConfigMaps, and Secrets. Deployments belong to the
+  # "apps" API group (apps/v1). Using the wrong API group means Kubernetes can't find
+  # the resource, so all permission checks fail with "resource not found" or "forbidden".
+
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "create", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployment-binding
+  # ERROR #2 FIX: Changed namespace from "default" to "production"
+  # PROBLEM: The RoleBinding was in the wrong namespace
+  # EXPLANATION: A RoleBinding must be in the SAME namespace as the Role it references.
+  # The Role "deployment-role" exists in the "production" namespace, but this RoleBinding
+  # was in "default". This means:
+  #   1. The RoleBinding couldn't find the Role (wrong namespace)
+  #   2. Even if it worked, it would only grant permissions in "default", not "production"
+  #   3. The ServiceAccount needs permissions in "production" where it will actually work
+  namespace: production
+subjects:
+  - kind: ServiceAccount
+    name: deployment-manager
+    namespace: production
+roleRef:
+  kind: Role
+  name: deployment-role
+  apiGroup: rbac.authorization.k8s.io

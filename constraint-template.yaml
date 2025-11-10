@@ -1,0 +1,45 @@
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requireautomationlabel
+  annotations:
+    description: "Requires pods created by automation-sa to have managed by automation label"
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireAutomationLabel
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            serviceAccount:
+              type: string
+              description: "The service account name to apply this constraint to"
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requireautomationlabel
+
+        # This violation triggers when:
+        # 1. The resource being created/updated is a Pod
+        # 2. The user is our automation service account
+        # 3. The pod does NOT have the required label
+        violation[{"msg": msg}] {
+          # Check if this is a Pod
+          input.review.kind.kind == "Pod"
+          
+          # Check if the user is the automation service account
+          input.review.userInfo.username == "system:serviceaccount:default:automation-sa"
+          
+          # Check if the label is missing or incorrect
+          not has_correct_label
+          
+          # Generate error message
+          msg := sprintf("Pod '%v' must have label 'managed-by: automation' when created by automation-sa", [input.review.object.metadata.name])
+        }
+
+        # Helper function to check if label exists and has correct value
+        has_correct_label {
+          input.review.object.metadata.labels["managed-by"] == "automation"
+        }
